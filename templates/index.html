@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple File Organizer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>🗂️ Simple File Organizer</h1>
+        <p class="subtitle">Auto-sort files into categories using Python</p>
+
+        <!-- Flash Messages -->
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            {% for category, message in messages %}
+              <div class="flash-box flash-{{ category }}">{{ message }}</div>
+            {% endfor %}
+          {% endif %}
+        {% endwith %}
+
+        <!-- ── Main Form ── -->
+        <div class="card">
+            <label for="folder_path">📁 Folder Path</label>
+
+            <!-- NEW: Folder path input + Browse button side by side -->
+            <div class="path-row">
+                <input
+                    type="text"
+                    id="folder_path"
+                    name="folder_path"
+                    placeholder="Example: C:\Users\YourName\Downloads or /home/yourname/Downloads"
+                    value="{{ folder_path or '' }}"
+                >
+                <!-- NEW: Hidden file input that accepts only directories -->
+                <input type="file" id="folder_browser"
+                       webkitdirectory mozdirectory multiple
+                       style="display:none">
+                <button type="button" class="browse-btn" onclick="document.getElementById('folder_browser').click()">
+                    Browse
+                </button>
+            </div>
+
+            <!-- NEW: Recursive toggle -->
+            <label class="toggle-label">
+                <input type="checkbox" id="recursive_check"
+                       name="recursive" {{ 'checked' if recursive else '' }}>
+                <span class="toggle-text">🔁 Include subfolders (Recursive mode)</span>
+            </label>
+
+            <!-- Buttons -->
+            <div class="btn-row">
+                <!-- Organize button — submits main form -->
+                <button type="button" class="btn-primary" onclick="submitOrganize()">
+                    ⚡ Organize Files
+                </button>
+
+                <!-- Preview button -->
+                <button type="button" class="btn-secondary" onclick="submitPreview()">
+                    👁️ Preview Files
+                </button>
+
+                <!-- NEW: Undo button -->
+                <button type="button" class="btn-danger" onclick="submitUndo()">
+                    ↩️ Undo Last
+                </button>
+            </div>
+        </div>
+
+        <!-- Hidden forms (one per action) -->
+        <form id="form-organize" method="POST" action="/" style="display:none">
+            <input type="hidden" name="folder_path" id="org-path">
+            <input type="hidden" name="recursive"   id="org-recursive">
+        </form>
+
+        <form id="form-preview" method="POST" action="/preview" style="display:none">
+            <input type="hidden" name="folder_path" id="prev-path">
+            <input type="hidden" name="recursive"   id="prev-recursive">
+        </form>
+
+        <form id="form-undo" method="POST" action="/undo" style="display:none">
+            <input type="hidden" name="folder_path" id="undo-path">
+        </form>
+
+        <!-- NEW: Loading overlay shown while processing -->
+        <div id="loading-overlay" style="display:none">
+            <div class="spinner"></div>
+            <p>Processing files… please wait</p>
+        </div>
+
+        <!-- Preview Table -->
+        {% if files %}
+        <div class="card">
+            <h2>Files in Folder <span class="badge">{{ files | length }}</span></h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Size (KB)</th>
+                            <th>Category</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for file in files %}
+                        <tr>
+                            <td>{{ file.name }}</td>
+                            <td>{{ file.size_kb }}</td>
+                            <td><span class="cat-tag cat-{{ file.category | lower }}">{{ file.category }}</span></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Moved Files Table -->
+        {% if result and result.success and result.moved %}
+        <div class="card">
+            <h2>Moved Files <span class="badge">{{ result.moved | length }}</span></h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Original Name</th>
+                            <th>Category</th>
+                            <th>New Name</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in result.moved %}
+                        <tr>
+                            <td>{{ item[0] }}</td>
+                            <td><span class="cat-tag cat-{{ item[1] | lower }}">{{ item[1] }}</span></td>
+                            <td>{{ item[2] }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="summary">
+                <p>📂 <strong>Created folders:</strong> {{ result.created_folders | join(", ") if result.created_folders else "None (already existed)" }}</p>
+                <p>✅ <strong>Total moved:</strong> {{ result.moved | length }} file(s)</p>
+            </div>
+        </div>
+        {% endif %}
+
+    </div><!-- /container -->
+
+    <script>
+        // NEW: Fill folder path box from the browser's directory picker
+        document.getElementById('folder_browser').addEventListener('change', function () {
+            const files = this.files;
+            if (files.length > 0) {
+                // webkitRelativePath looks like "FolderName/file.txt"
+                // We just extract the first segment as the folder name hint
+                const rel = files[0].webkitRelativePath;
+                const folderName = rel.split('/')[0];
+                // Show user a helpful note (actual path must be typed/confirmed)
+                document.getElementById('folder_path').value = folderName;
+                document.getElementById('folder_path').placeholder =
+                    "⚠️ Browser can't reveal full path. Please verify/type the full path above.";
+            }
+        });
+
+        function getPath() {
+            return document.getElementById('folder_path').value.trim();
+        }
+
+        function getRecursive() {
+            return document.getElementById('recursive_check').checked ? 'on' : '';
+        }
+
+        function showLoading() {
+            document.getElementById('loading-overlay').style.display = 'flex';
+        }
+
+        function submitOrganize() {
+            const path = getPath();
+            if (!path) { alert('Please enter a folder path first.'); return; }
+            if (!confirm('This will MOVE files into subfolders. Are you sure?')) return;
+            document.getElementById('org-path').value = path;
+            document.getElementById('org-recursive').value = getRecursive();
+            showLoading();
+            document.getElementById('form-organize').submit();
+        }
+
+        function submitPreview() {
+            const path = getPath();
+            if (!path) { alert('Please enter a folder path first.'); return; }
+            document.getElementById('prev-path').value = path;
+            document.getElementById('prev-recursive').value = getRecursive();
+            showLoading();
+            document.getElementById('form-preview').submit();
+        }
+
+        function submitUndo() {
+            const path = getPath();
+            if (!path) { alert('Please enter the folder path to undo.'); return; }
+            if (!confirm('This will move all files back to their original locations. Continue?')) return;
+            document.getElementById('undo-path').value = path;
+            showLoading();
+            document.getElementById('form-undo').submit();
+        }
+    </script>
+</body>
+</html>
