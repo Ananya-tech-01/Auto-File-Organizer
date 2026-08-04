@@ -1,113 +1,209 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Simple File Organizer</title>
+    <title>Auto File Organizer Pro — Smart Folder Sorting & Automation</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
     <div class="container">
-        <h1>🗂️ Simple File Organizer</h1>
-        <p class="subtitle">Auto-sort files into categories using Python</p>
+        <!-- Header -->
+        <header class="header">
+            <div class="logo-group">
+                <div class="logo-icon">🗂️</div>
+                <div>
+                    <h1>Auto File Organizer Pro</h1>
+                    <p class="subtitle">Smart folder categorizer with custom modes, duplicate detection, undo history & background watcher</p>
+                </div>
+            </div>
+            <div class="header-actions">
+                <button type="button" class="theme-toggle-btn" id="theme-toggle" title="Toggle Light/Dark Mode">
+                    🌙 <span id="theme-text">Dark Mode</span>
+                </button>
+            </div>
+        </header>
 
         <!-- Flash Messages -->
         {% with messages = get_flashed_messages(with_categories=true) %}
           {% if messages %}
             {% for category, message in messages %}
-              <div class="flash-box flash-{{ category }}">{{ message }}</div>
+              <div class="flash-box flash-{{ category }}">
+                {% if category == 'success' %}✅
+                {% elif category == 'error' %}❌
+                {% else %}ℹ️{% endif %}
+                <span>{{ message }}</span>
+              </div>
             {% endfor %}
           {% endif %}
         {% endwith %}
 
-        <!-- ── Main Form ── -->
+        <!-- ── Main Control Card ── -->
         <div class="card">
-            <label for="folder_path">📁 Folder Path</label>
-
-            <!-- NEW: Folder path input + Browse button side by side -->
-            <div class="path-row">
-                <input
-                    type="text"
-                    id="folder_path"
-                    name="folder_path"
-                    placeholder="Example: C:\Users\YourName\Downloads or /home/yourname/Downloads"
-                    value="{{ folder_path or '' }}"
-                >
-                <!-- NEW: Hidden file input that accepts only directories -->
-                <input type="file" id="folder_browser"
-                       webkitdirectory mozdirectory multiple
-                       style="display:none">
-                <button type="button" class="browse-btn" onclick="document.getElementById('folder_browser').click()">
-                    Browse
-                </button>
+            <div class="card-header">
+                <h2>📁 Folder & Mode Configuration</h2>
             </div>
 
-            <!-- NEW: Recursive toggle -->
-            <label class="toggle-label">
-                <input type="checkbox" id="recursive_check"
-                       name="recursive" {{ 'checked' if recursive else '' }}>
-                <span class="toggle-text">🔁 Include subfolders (Recursive mode)</span>
-            </label>
+            <!-- Path Input -->
+            <div class="form-group">
+                <label for="folder_path">Target Directory Path</label>
+                <div class="path-row">
+                    <input
+                        type="text"
+                        id="folder_path"
+                        name="folder_path"
+                        placeholder="e.g. C:\Users\YourName\Downloads or /home/user/Documents"
+                        value="{{ folder_path or '' }}"
+                        autocomplete="off"
+                    >
+                    <button type="button" class="browse-btn" onclick="openNativeFolderPicker()" title="Open Native System Folder Dialog">
+                        🖥️ Native Picker
+                    </button>
+                </div>
+                <p class="help-text" id="path-hint">
+                    💡 Click <strong>Native Picker</strong> to select a folder directly on your machine, or enter an absolute path.
+                </p>
+            </div>
 
-            <!-- Buttons -->
+            <!-- Mode Selector & Recursive Toggle Row -->
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="mode_select">Sorting Mode</label>
+                    <select id="mode_select" name="mode" class="custom-select">
+                        <option value="category" {{ 'selected' if mode == 'category' else '' }}>🏷️ By File Category (Images, Docs, Code...)</option>
+                        <option value="date" {{ 'selected' if mode == 'date' else '' }}>📅 By Date (Year / Month: 2024/2024-08)</option>
+                        <option value="size" {{ 'selected' if mode == 'size' else '' }}>⚖️ By File Size (Huge, Large, Medium, Small)</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="toggle-label">
+                        <input type="checkbox" id="recursive_check"
+                               name="recursive" {{ 'checked' if recursive else '' }}>
+                        <span class="toggle-text">🔁 <strong>Recursive Mode:</strong> Include nested subfolders</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
             <div class="btn-row">
-                <!-- Organize button — submits main form -->
                 <button type="button" class="btn-primary" onclick="submitOrganize()">
-                    ⚡ Organize Files
+                    ⚡ Organize Selected Files
                 </button>
-
-                <!-- Preview button -->
                 <button type="button" class="btn-secondary" onclick="submitPreview()">
-                    👁️ Preview Files
+                    👁️ Preview & Hash Files
                 </button>
-
-                <!-- NEW: Undo button -->
                 <button type="button" class="btn-danger" onclick="submitUndo()">
-                    ↩️ Undo Last
+                    ↩️ Undo Last Action
+                </button>
+                <button type="button" class="btn-info" onclick="toggleUndoHistory()">
+                    📜 Undo History Log
                 </button>
             </div>
         </div>
 
-        <!-- Hidden forms (one per action) -->
+        <!-- ── Background Watcher Card ── -->
+        <div class="card watcher-card">
+            <div class="card-header">
+                <h2>👁️ Auto-Organize Watcher Service</h2>
+                <span id="watcher-badge" class="badge status-off">Stopped</span>
+            </div>
+            <p class="subtitle" style="margin-bottom: 1rem;">
+                Automatically watches the configured folder in the background and sorts new incoming files every 5 seconds.
+            </p>
+            <div class="btn-row">
+                <button type="button" class="btn-secondary" onclick="startWatcher()">
+                    ▶️ Start Watching Folder
+                </button>
+                <button type="button" class="btn-danger" onclick="stopWatcher()">
+                    ⏹️ Stop Watcher
+                </button>
+            </div>
+        </div>
+
+        <!-- Hidden forms for POST requests -->
         <form id="form-organize" method="POST" action="/" style="display:none">
             <input type="hidden" name="folder_path" id="org-path">
             <input type="hidden" name="recursive"   id="org-recursive">
+            <input type="hidden" name="mode"        id="org-mode">
+            <div id="org-selected-files-container"></div>
         </form>
 
         <form id="form-preview" method="POST" action="/preview" style="display:none">
             <input type="hidden" name="folder_path" id="prev-path">
             <input type="hidden" name="recursive"   id="prev-recursive">
+            <input type="hidden" name="mode"        id="prev-mode">
         </form>
 
         <form id="form-undo" method="POST" action="/undo" style="display:none">
             <input type="hidden" name="folder_path" id="undo-path">
         </form>
 
-        <!-- NEW: Loading overlay shown while processing -->
+        <!-- Loading Overlay -->
         <div id="loading-overlay" style="display:none">
-            <div class="spinner"></div>
-            <p>Processing files… please wait</p>
+            <div class="spinner-box">
+                <div class="spinner"></div>
+                <p>Processing files & computing hashes, please wait…</p>
+            </div>
         </div>
 
-        <!-- Preview Table -->
+        <!-- ── Preview Table & Analytics Chart ── -->
         {% if files %}
         <div class="card">
-            <h2>Files in Folder <span class="badge">{{ files | length }}</span></h2>
+            <div class="card-header">
+                <h2>Files Discovered <span class="badge">{{ files | length }}</span></h2>
+                <div class="table-actions">
+                    <button type="button" class="btn-sm" onclick="toggleSelectAll(true)">Select All</button>
+                    <button type="button" class="btn-sm" onclick="toggleSelectAll(false)">Deselect All</button>
+                </div>
+            </div>
+
+            <!-- Visualization Canvas -->
+            <div class="chart-container" style="max-height: 260px; margin-bottom: 1.5rem;">
+                <canvas id="categoryChart"></canvas>
+            </div>
+
             <div class="table-wrap">
                 <table>
                     <thead>
                         <tr>
-                            <th>Name</th>
-                            <th>Size (KB)</th>
-                            <th>Category</th>
+                            <th style="width: 40px; text-align: center;">
+                                <input type="checkbox" id="select-all-checkbox" checked onclick="toggleSelectAll(this.checked)">
+                            </th>
+                            <th>File Name / Relative Path</th>
+                            <th>Size</th>
+                            <th>Target Subfolder</th>
+                            <th>Duplicates</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for file in files %}
                         <tr>
-                            <td>{{ file.name }}</td>
-                            <td>{{ file.size_kb }}</td>
-                            <td><span class="cat-tag cat-{{ file.category | lower }}">{{ file.category }}</span></td>
+                            <td style="text-align: center;">
+                                <input type="checkbox" class="file-checkbox" value="{{ file.rel_path }}" checked>
+                            </td>
+                            <td class="file-name-cell" title="{{ file.rel_path }}">
+                                <span class="file-icon">📄</span> {{ file.rel_path }}
+                            </td>
+                            <td>{{ file.size_kb }} KB</td>
+                            <td>
+                                <span class="cat-tag cat-{{ file.category | lower }}">
+                                    📁 {{ file.target_folder }}
+                                </span>
+                            </td>
+                            <td>
+                                {% if file.is_duplicate %}
+                                <span class="badge duplicate-badge" title="MD5 Hash: {{ file.hash }}">⚠️ Duplicate</span>
+                                {% else %}
+                                <span class="text-muted" style="font-size: 0.8rem;">Unique</span>
+                                {% endif %}
+                            </td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -116,55 +212,171 @@
         </div>
         {% endif %}
 
-        <!-- Moved Files Table -->
+        <!-- Moved Files Table & Summary -->
         {% if result and result.success and result.moved %}
         <div class="card">
-            <h2>Moved Files <span class="badge">{{ result.moved | length }}</span></h2>
+            <div class="card-header">
+                <h2>Organized Summary <span class="badge success-badge">{{ result.moved | length }}</span></h2>
+            </div>
+
             <div class="table-wrap">
                 <table>
                     <thead>
                         <tr>
-                            <th>Original Name</th>
-                            <th>Category</th>
-                            <th>New Name</th>
+                            <th>Original File</th>
+                            <th>Target Folder</th>
+                            <th>Destination File</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for item in result.moved %}
                         <tr>
-                            <td>{{ item[0] }}</td>
-                            <td><span class="cat-tag cat-{{ item[1] | lower }}">{{ item[1] }}</span></td>
-                            <td>{{ item[2] }}</td>
+                            <td class="file-name-cell">{{ item[0] }}</td>
+                            <td>
+                                <span class="cat-tag cat-{{ item[1] | lower }}">
+                                    📁 {{ item[1] }}
+                                </span>
+                            </td>
+                            <td class="file-name-cell">{{ item[2] }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
             <div class="summary">
-                <p>📂 <strong>Created folders:</strong> {{ result.created_folders | join(", ") if result.created_folders else "None (already existed)" }}</p>
-                <p>✅ <strong>Total moved:</strong> {{ result.moved | length }} file(s)</p>
+                <p>📂 <strong>Created / Updated Folders:</strong> {{ result.created_folders | join(", ") if result.created_folders else "Existing folders" }}</p>
+                <p>✅ <strong>Total Successfully Moved:</strong> {{ result.moved | length }} file(s)</p>
+                {% if result.errors %}
+                <p class="text-error">⚠️ <strong>Skipped due to errors:</strong> {{ result.errors | join("; ") }}</p>
+                {% endif %}
             </div>
         </div>
         {% endif %}
 
+        <!-- ── Undo History Modal / Section ── -->
+        <div id="undo-history-card" class="card" style="display:none">
+            <div class="card-header">
+                <h2>📜 Undo History Sessions</h2>
+                <button type="button" class="btn-sm" onclick="toggleUndoHistory()">Close</button>
+            </div>
+            <div id="history-content">
+                <p class="text-muted">Loading history…</p>
+            </div>
+        </div>
+
     </div><!-- /container -->
 
     <script>
-        // NEW: Fill folder path box from the browser's directory picker
-        document.getElementById('folder_browser').addEventListener('change', function () {
-            const files = this.files;
-            if (files.length > 0) {
-                // webkitRelativePath looks like "FolderName/file.txt"
-                // We just extract the first segment as the folder name hint
-                const rel = files[0].webkitRelativePath;
-                const folderName = rel.split('/')[0];
-                // Show user a helpful note (actual path must be typed/confirmed)
-                document.getElementById('folder_path').value = folderName;
-                document.getElementById('folder_path').placeholder =
-                    "⚠️ Browser can't reveal full path. Please verify/type the full path above.";
-            }
+        // Theme Toggle Logic
+        const themeBtn = document.getElementById('theme-toggle');
+        const themeText = document.getElementById('theme-text');
+        const savedTheme = localStorage.getItem('theme') || 'light';
+
+        document.documentElement.setAttribute('data-theme', savedTheme);
+        themeText.innerText = savedTheme === 'dark' ? 'Light Mode' : 'Dark Mode';
+
+        themeBtn.addEventListener('click', () => {
+            const currentTheme = document.documentElement.getAttribute('data-theme');
+            const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', newTheme);
+            localStorage.setItem('theme', newTheme);
+            themeText.innerText = newTheme === 'dark' ? 'Light Mode' : 'Dark Mode';
         });
 
+        // Native Folder Picker via API
+        async function openNativeFolderPicker() {
+            try {
+                showLoading();
+                const res = await fetch('/api/select-folder', { method: 'POST' });
+                const data = await res.json();
+                document.getElementById('loading-overlay').style.display = 'none';
+                if (data.success && data.path) {
+                    document.getElementById('folder_path').value = data.path;
+                }
+            } catch (err) {
+                document.getElementById('loading-overlay').style.display = 'none';
+                alert('Could not open folder picker.');
+            }
+        }
+
+        // Folder Watcher Status
+        async function updateWatcherStatus() {
+            try {
+                const res = await fetch('/api/watcher/status');
+                const data = await res.json();
+                const badge = document.getElementById('watcher-badge');
+                if (data.status && data.status.is_running) {
+                    badge.innerText = `Active Watching (${data.status.folder})`;
+                    badge.className = 'badge status-on';
+                } else {
+                    badge.innerText = 'Stopped';
+                    badge.className = 'badge status-off';
+                }
+            } catch (err) {}
+        }
+        updateWatcherStatus();
+
+        async function startWatcher() {
+            const path = getPath();
+            if (!path) { alert('Please enter a target folder path first.'); return; }
+            const mode = document.getElementById('mode_select').value;
+            const recursive = getRecursive();
+            const res = await fetch('/api/watcher/start', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ folder_path: path, mode: mode, recursive: recursive })
+            });
+            const data = await res.json();
+            if (data.success) alert('Watcher started successfully!');
+            updateWatcherStatus();
+        }
+
+        async function stopWatcher() {
+            await fetch('/api/watcher/stop', { method: 'POST' });
+            alert('Watcher stopped.');
+            updateWatcherStatus();
+        }
+
+        // Undo History Log
+        async function toggleUndoHistory() {
+            const card = document.getElementById('undo-history-card');
+            if (card.style.display === 'none') {
+                card.style.display = 'block';
+                const res = await fetch('/api/undo-history');
+                const data = await res.json();
+                const content = document.getElementById('history-content');
+                if (data.success && data.history.length > 0) {
+                    let html = '<div class="table-wrap"><table><thead><tr><th>Timestamp</th><th>Folder</th><th>Mode</th><th>Moved Files</th><th>Action</th></tr></thead><tbody>';
+                    data.history.reverse().forEach(sess => {
+                        html += `<tr>
+                            <td>${new Date(sess.timestamp).toLocaleString()}</td>
+                            <td class="file-name-cell">${sess.folder}</td>
+                            <td>${sess.mode || 'category'}</td>
+                            <td>${sess.moves ? sess.moves.length : 0} file(s)</td>
+                            <td>
+                                <form method="POST" action="/undo/${sess.id}">
+                                    <button type="submit" class="btn-sm btn-danger">Restore</button>
+                                </form>
+                            </td>
+                        </tr>`;
+                    });
+                    html += '</tbody></table></div>';
+                    content.innerHTML = html;
+                } else {
+                    content.innerHTML = '<p class="text-muted">No undo history recorded yet.</p>';
+                }
+            } else {
+                card.style.display = 'none';
+            }
+        }
+
+        // Select All / Deselect All
+        function toggleSelectAll(checked) {
+            document.querySelectorAll('.file-checkbox').forEach(cb => cb.checked = checked);
+            document.getElementById('select-all-checkbox').checked = checked;
+        }
+
+        // Form Helpers
         function getPath() {
             return document.getElementById('folder_path').value.trim();
         }
@@ -179,19 +391,39 @@
 
         function submitOrganize() {
             const path = getPath();
-            if (!path) { alert('Please enter a folder path first.'); return; }
-            if (!confirm('This will MOVE files into subfolders. Are you sure?')) return;
+            if (!path) { alert('Please enter a target folder path first.'); return; }
+            
+            const selected = Array.from(document.querySelectorAll('.file-checkbox:checked')).map(cb => cb.value);
+            if (document.querySelectorAll('.file-checkbox').length > 0 && selected.length === 0) {
+                alert('Please select at least one file to organize.'); return;
+            }
+
+            if (!confirm(`This will MOVE ${selected.length || 'matching'} files into destination subfolders. Continue?`)) return;
+
             document.getElementById('org-path').value = path;
             document.getElementById('org-recursive').value = getRecursive();
+            document.getElementById('org-mode').value = document.getElementById('mode_select').value;
+
+            const container = document.getElementById('org-selected-files-container');
+            container.innerHTML = '';
+            selected.forEach(file => {
+                const inp = document.createElement('input');
+                inp.type = 'hidden';
+                inp.name = 'selected_files';
+                inp.value = file;
+                container.appendChild(inp);
+            });
+
             showLoading();
             document.getElementById('form-organize').submit();
         }
 
         function submitPreview() {
             const path = getPath();
-            if (!path) { alert('Please enter a folder path first.'); return; }
+            if (!path) { alert('Please enter a target folder path first.'); return; }
             document.getElementById('prev-path').value = path;
             document.getElementById('prev-recursive').value = getRecursive();
+            document.getElementById('prev-mode').value = document.getElementById('mode_select').value;
             showLoading();
             document.getElementById('form-preview').submit();
         }
@@ -199,11 +431,43 @@
         function submitUndo() {
             const path = getPath();
             if (!path) { alert('Please enter the folder path to undo.'); return; }
-            if (!confirm('This will move all files back to their original locations. Continue?')) return;
+            if (!confirm('This will restore moved files back to their original locations. Continue?')) return;
             document.getElementById('undo-path').value = path;
             showLoading();
             document.getElementById('form-undo').submit();
         }
+
+        // Render Chart.js
+        {% if files %}
+        const filesData = {{ files | tojson }};
+        const counts = {};
+        filesData.forEach(f => {
+            const cat = f.target_folder || f.category;
+            counts[cat] = (counts[cat] || 0) + 1;
+        });
+
+        const ctx = document.getElementById('categoryChart').getContext('2d');
+        new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: Object.keys(counts),
+                datasets: [{
+                    data: Object.values(counts),
+                    backgroundColor: [
+                        '#4f46e5', '#10b981', '#f59e0b', '#ef4444',
+                        '#8b5cf6', '#06b6d4', '#ec4899', '#64748b'
+                    ]
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'right' }
+                }
+            }
+        });
+        {% endif %}
     </script>
 </body>
 </html>
