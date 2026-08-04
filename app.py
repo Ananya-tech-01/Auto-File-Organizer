@@ -1,4 +1,8 @@
 import os
+import sys
+import threading
+import time
+import webbrowser
 import tkinter as tk
 from tkinter import filedialog
 from pathlib import Path
@@ -8,7 +12,15 @@ from organizer import (
     load_undo_log, watcher_service
 )
 
-app = Flask(__name__)
+# PyInstaller bundle path resolution for single-file EXE
+if getattr(sys, 'frozen', False):
+    bundle_dir = Path(sys._MEIPASS)
+    app = Flask(__name__,
+                template_folder=str(bundle_dir / "templates"),
+                static_folder=str(bundle_dir / "static"))
+else:
+    app = Flask(__name__)
+
 app.secret_key = os.environ.get("SECRET_KEY", "file-organizer-secret-key")
 
 
@@ -151,5 +163,12 @@ def watcher_stop():
     return jsonify({"success": True, "status": watcher_service.get_status()})
 
 
+def open_browser():
+    time.sleep(1.2)
+    webbrowser.open("http://127.0.0.1:5000")
+
+
 if __name__ == "__main__":
+    if not os.environ.get("WERKZEUG_RUN_MAIN"):
+        threading.Thread(target=open_browser, daemon=True).start()
     app.run(debug=True)
